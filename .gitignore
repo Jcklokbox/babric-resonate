@@ -1,0 +1,27 @@
+# Local, downloaded and remapped game assets
+/.repro/
+/.cache/
+/build/
+/run/
+/mods/
+/config/
+/saves/
+/logs/
+*.ogg
+*.wav
+*.log
+*.so
+*.dll
+*.dylib
+*.class
+*.jar
+!/dist/resonate-0.1.3.jar
+# Personal tools and local settings
+.env
+.env.*
+.idea/
+.vscode/
+*.iml
+.DS_Store
+__pycache__/
+*.pyc

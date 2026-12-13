@@ -1,0 +1,126 @@
+{
+  "client": {
+    "url": "https://launcher.mojang.com/v1/objects/43db9b498cb67058d2e12d394e6507722e71bb45/client.jar",
+    "sha256": "af1fa04b8006d3ef78c7e24f8de4aa56f439a74d7f314827529062d5bab6db4c",
+    "sha1": "43db9b498cb67058d2e12d394e6507722e71bb45"
+  },
+  "core": {
+    "b-asm-analysis.jar": {
+      "url": "https://maven.fabricmc.net/org/ow2/asm/asm-analysis/9.6/asm-analysis-9.6.jar",
+      "sha256": "d92832d7c37edc07c60e2559ac6118b31d642e337a6671edcb7ba9fae68edbbb"
+    },
+    "b-asm-commons.jar": {
+      "url": "https://maven.fabricmc.net/org/ow2/asm/asm-commons/9.6/asm-commons-9.6.jar",
+      "sha256": "7aefd0d5c0901701c69f7513feda765fb6be33af2ce7aa17c5781fc87657c511"
+    },
+    "b-asm-tree.jar": {
+      "url": "https://maven.fabricmc.net/org/ow2/asm/asm-tree/9.6/asm-tree-9.6.jar",
+      "sha256": "c43ecf17b539c777e15da7b5b86553b377e2d39a683de6285567d5283888e7ef"
+    },
+    "b-asm-util.jar": {
+      "url": "https://maven.fabricmc.net/org/ow2/asm/asm-util/9.6/asm-util-9.6.jar",
+      "sha256": "c635a7402f4aa9bf66b2f4230cea62025a0fe1cd63e8729adefc9b1994fac4c3"
+    },
+    "b-asm.jar": {
+      "url": "https://maven.fabricmc.net/org/ow2/asm/asm/9.6/asm-9.6.jar",
+      "sha256": "3c6fac2424db3d4a853b669f4e3d1d9c3c552235e19a319673f887083c2303a1"
+    },
+    "b-sponge-mixin.jar": {
+      "url": "https://maven.fabricmc.net/net/fabricmc/sponge-mixin/0.12.5+mixin.0.8.5/sponge-mixin-0.12.5+mixin.0.8.5.jar",
+      "sha256": "43d46bce43e1df1210970ce2e8610c4f617bb4173093eae975f7abd4de1bf0fa"
+    },
+    "bload.jar": {
+      "url": "https://maven.glass-launcher.net/babric/babric/fabric-loader/0.15.6-babric.2/fabric-loader-0.15.6-babric.2.jar",
+      "sha256": "54c217a622528806fb8ec60e0eb36b3743214213f94c697adeca8e1430d57b84"
+    },
+    "inter.jar": {
+      "url": "https://maven.glass-launcher.net/babric/babric/intermediary/b1.7.3/intermediary-b1.7.3.jar",
+      "sha256": "25b3f2b1efa1b9c5ec4b2fb0de6be7e1a5a031df70d6a48605d31b26262ad426"
+    },
+    "jinput-2.0.5.jar": {
+      "url": "https://libraries.minecraft.net/net/java/jinput/jinput/2.0.5/jinput-2.0.5.jar",
+      "sha256": "79b5a4f5829e1a49a415711f7fb8eb5b9ad22defa72929fda2da96ec30d3f018"
+    },
+    "jutils-1.0.0.jar": {
+      "url": "https://libraries.minecraft.net/net/java/jutils/jutils/1.0.0/jutils-1.0.0.jar",
+      "sha256": "c3334ff39cf0ab3b54925619101054c90098b7c733b1e7834c7b75e4c41e84a5"
+    },
+    "lwjgl-util.jar": {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/lwjgl_util/2.9.3/lwjgl_util-2.9.3.jar",
+      "sha256": "6f4a261384e1688a3359420efce5275c8693b822a8c6eaa1e20d5cc126a51571"
+    },
+    "lwjgl.jar": {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/lwjgl/2.9.3/lwjgl-2.9.3.jar",
+      "sha256": "527d509f60132e5b2653c7fc0f8cf299d6f698f4a8013342bef47705dc57ed3f"
+    }
+  },
+  "linux_test": {
+    "jinput-platform-2.0.5-natives-linux.jar": {
+      "url": "https://libraries.minecraft.net/net/java/jinput/jinput-platform/2.0.5/jinput-platform-2.0.5-natives-linux.jar",
+      "sha256": "1ab4d194277816b6105253d224c8c69f1b6d720690efe7c85f3ce884f0ea273d"
+    },
+    "lwjgl-native.jar": {
+      "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/lwjgl-platform/2.9.3/lwjgl-platform-2.9.3-natives-linux.jar",
+      "sha256": "bde1c15125d668f4a1a2be996c8e4cc1b299748803fe8fe9cd367d4dfa4c052a"
+    },
+    "stone1.ogg": {
+      "url": "https://resources.download.minecraft.net/4a/4a2e3795ffd4d3aab0834b7e41903af3a8f7d197",
+      "sha256": "e94a295a876421dd8a2fa5b211210f66668c31deaff43fc036f7fb6abc98ecae"
+    },
+    "water.ogg": {
+      "url": "https://resources.download.minecraft.net/34/3483650440deb3934255e044ddabff5b01a65356",
+      "sha256": "80903e62e3081674799acb05f34991042ef4a053822075f720870b76bc3a306a"
+    },
+    "portal.ogg": {
+      "url": "https://resources.download.minecraft.net/9a/9a20be18fed05330f745a54eb8aeba11aac5403b",
+      "sha256": "e99e597079059f33b1e926728c99ff145eb36097de77c0f66ee87236c0fddcda",
+      "sha1": "9a20be18fed05330f745a54eb8aeba11aac5403b"
+    }
+  },
+  "station_test": {
+    "s-codec.jar": {
+      "url": "https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.18.0/commons-codec-1.18.0.jar",
+      "sha256": "ba005f304cef92a3dede24a38ad5ac9b8afccf0d8f75839d6c1338634cf7f6e4"
+    },
+    "s-failure.jar": {
+      "url": "https://repo.maven.apache.org/maven2/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar",
+      "sha256": "8a8f81cf9b359e3f6dfa691a1e776985c061ef2f223c9b2c80753e1b458e8064"
+    },
+    "s-gson.jar": {
+      "url": "https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.12.1/gson-2.12.1.jar",
+      "sha256": "ebee13d5fb7477cd7f1cc010e0c356df8ca80709715248da97f79e35ccb4fbec"
+    },
+    "s-guava.jar": {
+      "url": "https://repo.maven.apache.org/maven2/com/google/guava/guava/33.4.0-jre/guava-33.4.0-jre.jar",
+      "sha256": "b918c98a7e44dbe94ebd9fe3e40cddaadb5a93e6a78eb6008b42df237241e538"
+    },
+    "s-io.jar": {
+      "url": "https://repo.maven.apache.org/maven2/commons-io/commons-io/2.19.0/commons-io-2.19.0.jar",
+      "sha256": "824268919b4b62f9f40f08c54381de5993b078f58667e332d17348ae019d72b9"
+    },
+    "s-joml.jar": {
+      "url": "https://repo.maven.apache.org/maven2/org/joml/joml/1.10.8/joml-1.10.8.jar",
+      "sha256": "bf19510145178df82cd3bd37edd514c13f411531ec5545299fd3abcbc98fe7c2"
+    },
+    "s-lang.jar": {
+      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.18.0/commons-lang3-3.18.0.jar",
+      "sha256": "4eeeae8d20c078abb64b015ec158add383ac581571cddc45c68f0c9ae0230720"
+    },
+    "s-log4j-api.jar": {
+      "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-api/2.25.3/log4j-api-2.25.3.jar",
+      "sha256": "e886682920fa0fb9d6eb6395dcb4de088443f8646c89c5e5846e168e327f406f"
+    },
+    "s-log4j-core.jar": {
+      "url": "https://repo.maven.apache.org/maven2/org/apache/logging/log4j/log4j-core/2.25.3/log4j-core-2.25.3.jar",
+      "sha256": "362b7fcb65b73aa46cc4bc53abf4eb216f444a83b5d1a037cb6fdfff0ae9f0f9"
+    },
+    "s-slf.jar": {
+      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.jar",
+      "sha256": "a12578dde1ba00bd9b816d388a0b879928d00bab3c83c240f7013bf4196c579a"
+    },
+    "sta.jar": {
+      "url": "https://cdn.modrinth.com/data/472oW63Q/versions/YsQonigP/StationAPI-2.0.0-alpha.6.5.jar",
+      "sha256": "2f398b25df588026bc9a53d3fcca7e55a449e5aeda670023f3ccd6acab2a1978"
+    }
+  }
+}

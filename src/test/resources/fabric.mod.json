@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"resonate_integration_probe","version":"1.0","environment":"client","depends":{"resonate":"*"},"entrypoints":{"preLaunch":["resonate.probe.KnotProbe"]}}

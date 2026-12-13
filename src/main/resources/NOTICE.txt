@@ -1,0 +1,9 @@
+Resonate • client acoustics for Minecraft Beta 1.7.3
+No Mojang binaries or game audio are distributed with this mod.
+Resonate.mhr is the unmodified OpenAL Soft Default HRTF.mhr, from Debian
+libopenal-data, renamed for packing. Source: https://github.com/kcat/openal-soft
+SADIE II, subject D1, developed by Cal Armstrong, Lewis Thresh, and Gavin Kearney,
+The Audio Lab, University of York, UK. Copyright 2018 University of York.
+https://www.york.ac.uk/sadie-project/database.html
+The data is licensed under Apache License 2.0; see LICENSE-SADIE.txt.
+OpenAL Soft is distributed separately by the system or game, not bundled here.

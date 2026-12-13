@@ -1,0 +1,8 @@
+{
+ "schemaVersion": 1, "id": "resonate", "version": "0.1.3",
+ "name": "Resonate • Babric Acoustics",
+ "description": "Measured binaural headphones and geometry-driven room acoustics for Beta 1.7.3.",
+ "environment": "client", "license":"MIT",
+ "depends": {"fabricloader": ">=0.15.6-babric.1", "minecraft": "1.0.0-beta.7.3", "java": ">=17"},
+ "mixins": ["resonate.mixins.json"]
+}
