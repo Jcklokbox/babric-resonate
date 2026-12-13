@@ -27,7 +27,7 @@ public final class Voice {
     public volatile long starvation;
     private static final int SIZE=32768, MASK=SIZE-1, TAPS=Hrtf.MAX, N=Mixer.BLOCK;
     private final float[] history=new float[SIZE],side;
-    private final Arrival[] arrivals=new Arrival[12];
+    private final Arrival[] arrivals=new Arrival[14];
     private double read;
     private long firstBlockNs,omitted;
     private int write,ended=-1,lastTail=0;
@@ -36,6 +36,9 @@ public final class Voice {
     // The flight time delays the onset of an event. Re-scheduling the same
     // wave every time its source-listener distance changes adds false vibrato.
     private int onset;
+    // Number of consecutive nearly silent input samples, independent of filters,
+    // paths and room gain. Only the audio thread touches these counters.
+    private int silence,quietBefore;
     private static final double FRAMES_PER_METRE=48000.0/343;
     private float tonal,tonalEnergy,lag1,lag2,lag3,energy1,energy2,energy3;
     private float earlyLow=1,diffuseLow=1;
@@ -86,6 +89,7 @@ public final class Voice {
     public void finish(){done=true;signal.close();}
     private void update(Result result){
         if(result==seen)return;
+        boolean retry=false;
         for(Arrival a:arrivals)a.live=false;
         for(int i=0;i<result.paths().size();i++){
             Path p=result.paths().get(i);Arrival matched=null,free=null;
@@ -94,9 +98,11 @@ public final class Voice {
                 if(a.path==null&&free==null)free=a;
             }
             Arrival a=matched!=null?matched:free;
-            if(a!=null){if(a.path==null)a.reset();a.path=p;a.live=true;}
+            if(a!=null){if(a.path==null)a.reset();a.path=p;a.live=true;}else retry=true;
         }
-        seen=result;
+        // Old routes may still occupy slots while fading. Retry rather than
+        // dropping a valid new route until the next movement of the player.
+        seen=retry?null:result;
     }
     void mix(Mixer bus,Pose head,Result room,float wet,boolean travel,boolean doppler){
         update(room);
@@ -128,6 +134,7 @@ public final class Voice {
                 }
             }
         }
+        quietBefore=silence;
         boolean starved=false;
         for(int t=0;t<N;t++,write++){
             long frame=(long)read;float f=(float)(read-frame);int k=write&MASK;
@@ -151,6 +158,13 @@ public final class Voice {
             }
             read+=step;
         }
+        if(!starved&&ended<0){
+            // Scanning backwards usually visits exactly one sample. Below -84 dBFS
+            // there is no audible transient to skip or to replay on a clock reset.
+            int k=N;
+            while(k>0&&Math.abs(history[(base+k-1)&MASK])<.00006f)k--;
+            silence=k==0?Math.min(SIZE,silence+N):N-k;
+        }else silence=0;
         if(starved)starvation++;
         signal.consumed((long)read);
         double shortest=room.paths().get(0).length();
@@ -158,17 +172,22 @@ public final class Voice {
         roomBudget(room,base);
         for(Arrival a:arrivals)if(a.path!=null){
             Path p=a.path;
-            // The common arrival clock never jumps, including across the
-            // near-field exemption. Only the excess route changes in flight.
+            // Geometry sets the desired delay. The arrival decides whether the
+            // current wavefront has already committed to a playback clock.
             double delay=onset+FRAMES_PER_METRE*Math.max(0,p.length()-shortest);
             delay=Math.min(delay,SIZE-N-3);
-            lastTail=Math.max(lastTail,(int)Math.ceil(delay)+TAPS+N);
+            lastTail=Math.max(lastTail,(int)Math.ceil(Math.max(a.offset,delay))+TAPS+N);
             boolean direct=p.key()==0;
             // Keep the entire measured impulse on priority direct and diffracted paths.
             // Lower-priority arrivals retain the leading response and BOTH ear delays.
-            boolean reflected=!direct&&p.key()<(1L<<62);
-            int cap=slotQuality==0?24:reflected&&slotQuality==1?28:reflected&&slotQuality==2?40:65;
-            a.apply(this,bus,head,base,delay,first,direct?1:wet,direct?room.wet()*wet:0,cap,reflected);
+            boolean reflected=p.order()>0;
+            int cap=65;
+            if(slotQuality==0)cap=24;
+            else if(p.order()==2)cap=slotQuality==2?26:40;
+            else if(reflected&&slotQuality<=2)cap=slotQuality==1?28:40;
+            float amount=direct?1:wet*(reflected?bus.early:bus.edges);
+            float send=room.feedKey()==p.key()?room.wet()*wet*bus.late:0;
+            a.apply(this,bus,head,base,delay,first,amount,send,cap,reflected);
             if(!a.live&&a.remaining<=0)a.path=null;
         }
         first=false;
@@ -180,7 +199,7 @@ public final class Voice {
         boolean live,initialized;
         Hrtf.Filter filter=new Hrtf.Filter(),prev=new Hrtf.Filter();
         final float[] input=new float[N+TAPS];
-        float low,wide,g0,g1,g2;
+        float low,wide,g0,g1,g2,s0,s1,s2;
         double az=100,el=100;
         double offset;
         int previousCap=65,remaining;
@@ -198,21 +217,11 @@ public final class Voice {
             }
         }
         void reset(){
-            initialized=false;az=el=100;low=wide=g0=g1=g2=0;
+            initialized=false;offset=0;az=el=100;low=wide=g0=g1=g2=s0=s1=s2=0;
             Arrays.fill(input,0);
         }
-        /** Cubic Lagrange interpolation of adjacent samples, not a blend of
-         * two independently delayed copies of a tone. Positive lag reads backwards. */
-        static float readAt(float[] h,int now,double lag){
-            int d=(int)lag;
-            float t=(float)(lag-d);int k=now-d;
-            float x=h[k&MASK],y=h[(k-1)&MASK];
-            if(d==0)return x+(y-x)*t;
-            float p=h[(k+1)&MASK],q=h[(k-2)&MASK];
-            return x+t*((-2*p-3*x+6*y-q)+t*((3*p-6*x+3*y)+t*(-p+3*x-3*y+q)))*(1f/6f);
-        }
         void apply(Voice voice,Mixer bus,Pose pose,int base,double delay,boolean first,float amount,float late,int cap,boolean reflected){
-            Vec via=path.via();
+            Vec via=path.image();
             double a=pose.angle(via,false),e=pose.angle(via,true);
             boolean changed=Math.abs(a-az)+Math.abs(e-el)>.003;
             boolean morph=initialized&&(changed||cap!=previousCap);
@@ -220,35 +229,59 @@ public final class Voice {
                 az=a;el=e;Hrtf.Filter old=prev;prev=filter;filter=old;
                 bus.hrtf.interpolate(a,e,filter);
             }
-            if(!initialized){offset=delay;initialized=true;}
+            // A moving read head is a pitch shifter: y(t)=x(t-D(t)) has
+            // instantaneous frequency f*(1-D'). Never glide or cross-fade two
+            // taps of a sounding route. Track the direction and gain live, but
+            // re-time only at path birth or after BOTH cursors and the whole
+            // interval between them are clear, including the FIR tail. A new
+            // event always starts with the current geometry. Optional stream
+            // Doppler belongs to the single shared source clock, not the taps.
+            if(!initialized || (live&&voice.quietBefore>=Math.max(offset,delay)+TAPS+32)){
+                offset=delay;
+                initialized=true;
+            }
             if(live)remaining=4;
             float target=live?amount:0;
             float b0=path.low()*target*(reflected?voice.earlyLow:1),b1=path.mid()*target,b2=path.high()*target;
-            if(first){g0=b0;g1=b1;g2=b2;}
+            float feed=live?late:0;
+            float w0=feed*path.low()*voice.diffuseLow,w1=feed*path.mid(),w2=feed*path.high();
+            if(first){g0=b0;g1=b1;g2=b2;s0=w0;s1=w1;s2=w2;}
             // Keep brief changes in the set of early arrivals from sounding
             // like a switched comb filter. Lost paths take four blocks to exit.
             float slew=(live?(path.key()==0?.52f:.32f):1f/Math.max(1,remaining))/N;
             if(!live)remaining--;
             float d0=(b0-g0)*slew,d1=(b1-g1)*slew,d2=(b2-g2)*slew;
+            // Independent, tapered feed. Its spectrum is already that of the
+            // winning route, with no second multiplication by reflection gain.
+            float e0=(w0-s0)*slew,e1=(w1-s1)*slew,e2=(w2-s2)*slew;
+            boolean diffuse=feed!=0||Math.abs(s0)+Math.abs(s1)+Math.abs(s2)>1e-8f;
             float[] history=voice.history;
             float[] side=voice.side;
-            double change=live?delay-offset:0;
-            double step=Math.abs(change)<.01?change/N:Math.max(-6.5,Math.min(6.5,change*.18))/N;
             int integer=(int)offset;
-            boolean fixed=step==0&&offset==integer;
+            // Cubic Lagrange at a constant fractional delay: compute the four
+            // coefficients only once per block. At zero lag never look ahead.
+            float t=(float)(offset-integer);
+            float cp=integer==0?0:-t*(1-t)*(2-t)/6;
+            float cx=integer==0?1-t:(1+t)*(1-t)*(2-t)/2;
+            float cy=integer==0?t:t*(1+t)*(2-t)/2;
+            float cq=integer==0?0:-t*(1+t)*(1-t)/6;
             for(int i=0;i<N;i++){
-                float s=fixed?history[(base+i-integer)&MASK]:readAt(history,base+i,offset+step*(i+1));
+                int k=base+i-integer;
+                float s=history[k&MASK];
+                if(t!=0)s=s*cx+history[(k-1)&MASK]*cy+history[(k+1)&MASK]*cp+history[(k-2)&MASK]*cq;
                 low+=.043f*(s-low);wide+=.323f*(s-wide);
                 g0+=d0;g1+=d1;g2+=d2;
                 float sample=low*g0+(wide-low)*g1+(s-wide)*g2;
                 input[i+TAPS]=sample;
-                if(late!=0)bus.send[i]+=late*(sample-(1-voice.diffuseLow)*low*g0);
+                if(diffuse){
+                    s0+=e0;s1+=e1;s2+=e2;
+                    bus.send[i]+=low*s0+(wide-low)*s1+(s-wide)*s2;
+                }
                 if(side!=null&&path.key()==0){
                     float spread=side[(base+i-integer)&MASK]*.47f*g1;
                     bus.left[i]+=spread;bus.right[i]-=spread;
                 }
             }
-            offset+=step*N;
             // Transposed loop: contiguous PCM vectors, one immutable coefficient per tap.
             // Avoid re-running the entire previous filter when the head is still.
             convolve(input,filter,accL,accR,cap);

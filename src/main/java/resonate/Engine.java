@@ -35,14 +35,14 @@ final class Engine implements AutoCloseable {
     private record Scene(Grid grid,long revision) {}
     private volatile Scene scene;
     private volatile int detail;
-    private volatile long paths,traced,failed,traceNs,reused;
+    private volatile long paths,traced,failed,traceNs,reused,single,pairs,bends;
     private volatile String solverFault;
     private final AtomicLong accepted=new AtomicLong();
     private long stableSince,overBudget,previousUnder,adaptAt;
     Engine(Settings cfg)throws Exception{
         settings=cfg;acoustics.configure(cfg.p);
         bus=new Mixer(cfg.hrtf);bus.travel=cfg.travel;bus.doppler=cfg.doppler;
-        bus.reflections=cfg.wet;detail=cfg.quality;
+        bus.reflections=cfg.wet;bus.early=cfg.early;bus.edges=cfg.edges;bus.late=cfg.late;detail=cfg.quality;
         output=new Output(bus,cfg.buffers);
         worker=new Thread(this::solve,"Resonate – propagation");worker.setDaemon(true);worker.start();
     }
@@ -132,13 +132,17 @@ final class Engine implements AutoCloseable {
             public float mono(long frame){return (frame%241)/241f-.5f;}
         };
         Vec source=new Vec(3,1,1);
+        Grid chamber=(x,y,z)->y<0||y>=5||x<-4||x>=6||z<-4||z>=6?16:0;
         Voice dry=new Voice(input,source,1,.25f,1,false,0);
-        dry.solution=new Result(List.of(new Path(0,source,3.32,.32f,.3f,.28f)),0,0,0,0);
+        dry.slotQuality=2;
+        // Initialize the actual geometric solver, secondary-arrival FIRs and
+        // diffuse tank while the title screen is loading, not on the first step.
+        dry.solution=acoustics.trace(chamber,new Vec(0,1.55,0),source,2);
         muted.enqueue(dry);short[] scratch=new short[Mixer.BLOCK*2];
-        for(int i=0;i<100&&running&&newVoices.isEmpty();i++){
-            muted.head=new Pose(new Vec(0,0,0),i*.011,.2);
+        for(int i=0;i<64&&running&&newVoices.isEmpty();i++){
+            muted.head=new Pose(new Vec(0,1.55,0),i*.011,.2);
             muted.render(scratch);
-            if(i%4==0)LockSupport.parkNanos(250_000L);
+            if(i%4==0)LockSupport.parkNanos(300_000L);
         }
         dry.finish();
     }
@@ -193,6 +197,11 @@ final class Engine implements AutoCloseable {
                     v.lastPose=head.pos();v.lastSource=v.source;
                     if(begin){bus.enqueue(v);output.wake();}
                     traced++;paths+=result.paths().size();n++;
+                    for(Path path:result.paths()){
+                        if(path.bend())bends++;
+                        else if(path.order()==2)pairs++;
+                        else if(path.order()==1)single++;
+                    }
                 }
                 LockSupport.parkNanos(n==0?4_000_000L:1_500_000L);
             }
@@ -203,9 +212,9 @@ final class Engine implements AutoCloseable {
     }
     String error(){return solverFault!=null?solverFault:output.failure;}
     String status(){
-        return String.format(Locale.ROOT,"mode=%d quality=%d/%d HRTF=%s events=%d failed=%d voices=%d paths=%d solves=%d trace=%.3fms dsp=%.3fms buffers=%d underruns=%d limited=%d realBuffers=%d L=%d R=%d reused=%d bypass=%d steals=%d corrections=%d skippedFrames=%d",
+        return String.format(Locale.ROOT,"mode=%d quality=%d/%d HRTF=%s events=%d failed=%d voices=%d paths=%d solves=%d trace=%.3fms dsp=%.3fms buffers=%d underruns=%d limited=%d realBuffers=%d L=%d R=%d reused=%d bypass=%d steals=%d corrections=%d skippedFrames=%d single=%d pairs=%d bends=%d",
             settings.mode,detail,settings.quality,settings.hrtf.label,accepted.get(),failed,bus.voices,paths,traced,traceNs*1e-6,
-            output.dspNs*1e-6,output.buffered(),output.underruns,bus.saturated,output.processed,output.pcmL,output.pcmR,reused,bypass.get(),bus.steals,bus.corrections,bus.skippedFrames);
+            output.dspNs*1e-6,output.buffered(),output.underruns,bus.saturated,output.processed,output.pcmL,output.pcmR,reused,bypass.get(),bus.steals,bus.corrections,bus.skippedFrames,single,pairs,bends);
     }
     public void close(){
         running=false;flush();io.shutdownNow();LockSupport.unpark(worker);

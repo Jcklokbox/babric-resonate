@@ -1,0 +1,91 @@
+--- a/src/main/java/resonate/audio/Voice.java
++++ b/src/main/java/resonate/audio/Voice.java
+@@ -36,6 +36,9 @@
+     // The flight time delays the onset of an event. Re-scheduling the same
+     // wave every time its source-listener distance changes adds false vibrato.
+     private int onset;
++    // Number of consecutive nearly silent input samples, independent of filters,
++    // paths and room gain. Only the audio thread touches these counters.
++    private int silence,quietBefore;
+     private static final double FRAMES_PER_METRE=48000.0/343;
+     private float tonal,tonalEnergy,lag1,lag2,lag3,energy1,energy2,energy3;
+     private float earlyLow=1,diffuseLow=1;
+@@ -128,6 +131,7 @@
+                 }
+             }
+         }
++        quietBefore=silence;
+         boolean starved=false;
+         for(int t=0;t<N;t++,write++){
+             long frame=(long)read;float f=(float)(read-frame);int k=write&MASK;
+@@ -151,6 +155,13 @@
+             }
+             read+=step;
+         }
++        if(!starved&&ended<0){
++            // Scanning backwards usually visits exactly one sample. Below -84 dBFS
++            // there is no audible transient to skip or to replay on a clock reset.
++            int k=N;
++            while(k>0&&Math.abs(history[(base+k-1)&MASK])<.00006f)k--;
++            silence=k==0?Math.min(SIZE,silence+N):N-k;
++        }else silence=0;
+         if(starved)starvation++;
+         signal.consumed((long)read);
+         double shortest=room.paths().get(0).length();
+@@ -158,11 +169,11 @@
+         roomBudget(room,base);
+         for(Arrival a:arrivals)if(a.path!=null){
+             Path p=a.path;
+-            // The common arrival clock never jumps, including across the
+-            // near-field exemption. Only the excess route changes in flight.
++            // Geometry sets the desired delay. The arrival decides whether the
++            // current wavefront has already committed to a playback clock.
+             double delay=onset+FRAMES_PER_METRE*Math.max(0,p.length()-shortest);
+             delay=Math.min(delay,SIZE-N-3);
+-            lastTail=Math.max(lastTail,(int)Math.ceil(delay)+TAPS+N);
++            lastTail=Math.max(lastTail,(int)Math.ceil(Math.max(a.offset,delay))+TAPS+N);
+             boolean direct=p.key()==0;
+             // Keep the entire measured impulse on priority direct and diffracted paths.
+             // Lower-priority arrivals retain the leading response and BOTH ear delays.
+@@ -220,7 +231,17 @@
+                 az=a;el=e;Hrtf.Filter old=prev;prev=filter;filter=old;
+                 bus.hrtf.interpolate(a,e,filter);
+             }
+-            if(!initialized){offset=delay;initialized=true;}
++            // A moving read head is a pitch shifter: y(t)=x(t-D(t)) has
++            // instantaneous frequency f*(1-D'). Never glide or cross-fade two
++            // taps of a sounding route. Track the direction and gain live, but
++            // re-time only at path birth or after BOTH cursors and the whole
++            // interval between them are clear, including the FIR tail. A new
++            // event always starts with the current geometry. Optional stream
++            // Doppler belongs to the single shared source clock, not the taps.
++            if(!initialized || (live&&voice.quietBefore>=Math.max(offset,delay)+TAPS+32)){
++                offset=delay;
++                initialized=true;
++            }
+             if(live)remaining=4;
+             float target=live?amount:0;
+             float b0=path.low()*target*(reflected?voice.earlyLow:1),b1=path.mid()*target,b2=path.high()*target;
+@@ -232,12 +253,10 @@
+             float d0=(b0-g0)*slew,d1=(b1-g1)*slew,d2=(b2-g2)*slew;
+             float[] history=voice.history;
+             float[] side=voice.side;
+-            double change=live?delay-offset:0;
+-            double step=Math.abs(change)<.01?change/N:Math.max(-6.5,Math.min(6.5,change*.18))/N;
+             int integer=(int)offset;
+-            boolean fixed=step==0&&offset==integer;
++            boolean fixed=offset==integer;
+             for(int i=0;i<N;i++){
+-                float s=fixed?history[(base+i-integer)&MASK]:readAt(history,base+i,offset+step*(i+1));
++                float s=fixed?history[(base+i-integer)&MASK]:readAt(history,base+i,offset);
+                 low+=.043f*(s-low);wide+=.323f*(s-wide);
+                 g0+=d0;g1+=d1;g2+=d2;
+                 float sample=low*g0+(wide-low)*g1+(s-wide)*g2;
+@@ -248,7 +267,6 @@
+                     bus.left[i]+=spread;bus.right[i]-=spread;
+                 }
+             }
+-            offset+=step*N;
+             // Transposed loop: contiguous PCM vectors, one immutable coefficient per tap.
+             // Avoid re-running the entire previous filter when the head is still.
+             convolve(input,filter,accL,accR,cap);

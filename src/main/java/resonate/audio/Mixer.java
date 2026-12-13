@@ -15,7 +15,7 @@ public final class Mixer {
     private final java.util.concurrent.atomic.AtomicInteger waiting=new java.util.concurrent.atomic.AtomicInteger();
     public volatile Pose head=new Pose(new Vec(0,0,0),0,0);
     public volatile long epoch;
-    public volatile float reflections=1,master=1;
+    public volatile float reflections=1,master=1,early=1,edges=1,late=1;
     public volatile boolean travel=true,doppler=false,paused=false;
     public volatile int voices;
     public volatile long blocks,steals,saturated,overruns,corrections,skippedFrames;

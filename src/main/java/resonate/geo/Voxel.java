@@ -39,11 +39,11 @@ final class Voxel {
     private static final Box[] FARMLAND = box(0, 0, 0, 1, .9375, 1);
     private static final Box[] CACTUS = box(.0625, 0, .0625, .9375, .9375, .9375);
     private static final Box[] BED = box(0, 0, 0, 1, .5625, 1);
-    private static final Box[] CAKE = box(.0625, 0, .0625, .9375, .5, .9375);
-    private static final Box[] CHEST = box(.025, 0, .025, .975, .95, .975);
+    private static final Box[][] CAKE = new Box[7][];
+    // The Beta chest still occupies the whole cube; do not use modern bounds.
     private static final Box[] LADDER[] = {
-        NONE, NONE, box(0, 0, .94, 1, 1, 1), box(0, 0, 0, 1, 1, .06),
-        box(.94, 0, 0, 1, 1, 1), box(0, 0, 0, .06, 1, 1), NONE, NONE
+        NONE, NONE, box(0, 0, .875, 1, 1, 1), box(0, 0, 0, 1, 1, .125),
+        box(.875, 0, 0, 1, 1, 1), box(0, 0, 0, .125, 1, 1), NONE, NONE
     };
     private static final Box[][] DOORS = {
         box(0, 0, 0, .1875, 1, 1), box(0, 0, 0, 1, 1, .1875),
@@ -92,6 +92,7 @@ final class Voxel {
             }
             FENCES[mask] = b;
         }
+        for(int i=0;i<CAKE.length;i++) CAKE[i]=box((1+2*i)/16.,0,.0625,.9375,.5,.9375);
         for (int i = 0; i < 8; i++) SNOW[i] = box(0, 0, 0, 1, (i + 1) / 8.0, 1);
     }
     private static Box[] box(double x, double y, double z, double X, double Y, double Z) {
@@ -122,7 +123,7 @@ final class Voxel {
             case 36 -> NONE;  // moving piston has a block entity, not a stable voxel shape
             case 44 -> LOWER;
             case 53, 67 -> STAIRS[m & 3];
-            case 54 -> CHEST;
+            case 54 -> FULL;
             case 60 -> FARMLAND;
             case 64, 71 -> DOORS[((m & 3) + ((m & 4) != 0 ? 1 : 0)) & 3];
             case 65 -> LADDER[m & 7];
@@ -130,7 +131,7 @@ final class Voxel {
             case 81 -> CACTUS;
             case 85 -> FENCES[(joins(g.block(x - 1, y, z)) ? 1 : 0) | (joins(g.block(x + 1, y, z)) ? 2 : 0)
                     | (joins(g.block(x, y, z - 1)) ? 4 : 0) | (joins(g.block(x, y, z + 1)) ? 8 : 0)];
-            case 92 -> CAKE;
+            case 92 -> CAKE[Math.min(m,6)];
             case 96 -> TRAPDOORS[(m & 4) == 0 ? 0 : 1 + (m & 3)];
             default -> FULL;
         };
@@ -164,7 +165,7 @@ final class Voxel {
             default -> UNKNOWN;
         };
     }
-    record Config(Map<Integer, Material> materials, Map<Integer, Box[]> shapes) {
+    record Config(Map<Integer, Material> materials, Map<Integer, Box[]> shapes,int order,boolean finiteSurfaces) {
         static Config from(Properties p) {
             Map<Integer, Material> materials = new HashMap<>();
             Map<Integer, Box[]> shapes = new HashMap<>();
@@ -197,7 +198,11 @@ final class Voxel {
                     }
                 } catch (IllegalArgumentException ignored) { /* Discard malformed override, keep built-in. */ }
             }
-            return new Config(materials.isEmpty() ? null : Map.copyOf(materials), shapes.isEmpty() ? null : Map.copyOf(shapes));
+            int order=2;
+            try{order=Math.max(0,Math.min(2,Integer.parseInt(p.getProperty("reflectionOrder","2").trim())));}
+            catch(NumberFormatException ignored){}
+            boolean finite=!"false".equalsIgnoreCase(p.getProperty("finiteSurfaces","true").trim());
+            return new Config(materials.isEmpty() ? null : Map.copyOf(materials), shapes.isEmpty() ? null : Map.copyOf(shapes),order,finite);
         }
         private static double[] numbers(String value) {
             String[] split = value.split(",");

@@ -11,7 +11,7 @@ final class Settings {
     final Properties p=new Properties();
     final Path root=FabricLoader.getInstance().getConfigDir();
     final Hrtf hrtf;
-    final float wet,gain;
+    final float wet,gain,early,edges,late;
     final boolean travel,doppler;
     final int buffers;
     volatile int mode,quality;
@@ -29,6 +29,7 @@ final class Settings {
         hrtf=Hrtf.load(name.equals("builtin")?null:root.resolve(name));
         mode=(int)number("mode",2,0,2);quality=(int)number("quality",2,1,3);
         wet=number("reflections",1,0,2);gain=number("gain",1,0,1);
+        early=number("earlyGain",1,0,2);edges=number("edgeGain",1,0,2);late=number("lateGain",1,0,2);
         travel=Boolean.parseBoolean(p.getProperty("travel","true"));
         doppler=Boolean.parseBoolean(p.getProperty("doppler","false"));
         buffers=(int)number("buffers",0,0,12);

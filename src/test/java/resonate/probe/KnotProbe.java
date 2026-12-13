@@ -125,6 +125,7 @@ public final class KnotProbe implements PreLaunchEntrypoint {
             if(stat("mode")!=2)throw new AssertionError("world mode");
             System.out.println("CONTROL_PASS: mute, vanilla, HRTF, pause/resume, world");
             portal(manager,level,player);
+            carrier(manager,player);
             int seconds=Integer.getInteger("resonate.soak",0);
             if(seconds>0)soak(manager,player,Math.min(seconds,3600));
             Bridge.pause(true);Bridge.leave();Thread.sleep(200);
@@ -173,6 +174,49 @@ public final class KnotProbe implements PreLaunchEntrypoint {
                 if(wait>0)Thread.sleep(wait);
             }else if(stat("events")!=events+1||stat("solves")<=solves+1||stat("realBuffers")<=last||stat("failed")!=0)
                 throw new AssertionError("portal did not traverse the audio pipeline");
+        }
+        Bridge.leave();
+        player.field_1598=player.field_1601=64.5;player.field_1599=player.field_1602=.5;
+        for(int i=0;i<100;i++)manager.method_2013(player,1);
+    }
+
+/** One invented carrier, one real sound event. Controller motion and
+     * scheduling are deliberately real time here, unlike WorldMotionTest. */
+    private static void carrier(class_617 manager,class_127 player)throws Exception{
+        int fs=48000;
+        byte[] raw=new byte[fs*2*4];
+        java.nio.ShortBuffer pcm=java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+        for(int i=0;i<pcm.capacity();i++)pcm.put((short)Math.round(4800*Math.sin(2*Math.PI*1800*i/fs)));
+        File test=new File("steady.wav");
+        try(var in=new javax.sound.sampled.AudioInputStream(new java.io.ByteArrayInputStream(raw),
+                new javax.sound.sampled.AudioFormat(fs,16,1,true,false),raw.length/2)){
+            javax.sound.sampled.AudioSystem.write(in,javax.sound.sampled.AudioFileFormat.Type.WAVE,test);
+        }
+        manager.method_2011("tone/steady.wav",test);
+        File wave=new File("driver.wav");
+        Bridge.cycleMode(); // World -> native, then HRTF -> World in the loop
+        for(int mode=1;mode<=2;mode++){
+            Bridge.cycleMode();
+            player.field_1599=player.field_1602=-3.7;
+            player.field_1598=player.field_1601=64.5;
+            for(int i=0;i<100;i++)manager.method_2013(player,1);
+            Thread.sleep(120);
+            if(stat("mode")!=mode)throw new AssertionError("Wrong carrier mode");
+            long events=stat("events"),solves=stat("solves"),underruns=stat("underruns");
+            long from=wave.length(),start=System.nanoTime();
+            manager.method_2015("tone.steady",.5f,64.5f,.5f,1,1);
+            while(System.nanoTime()-start<2_950_000_000L){
+                double t=(System.nanoTime()-start)*1e-9;
+                double u=Math.min(1,(t%.8)/.62);
+                player.field_1598=player.field_1601;
+                player.field_1601=64.5+5*u*(1-u);
+                manager.method_2013(player,1);Thread.sleep(16);
+            }
+            System.out.printf("CARRIER mode=%d bytes=%d..%d active=%d solves=%d underruns=%d%n",
+                mode,from,wave.length(),stat("events")-events,stat("solves")-solves,stat("underruns")-underruns);
+            System.out.println("CARRIER_END: "+Bridge.status());
+            if(stat("events")!=events+1||stat("solves")<=solves+1||stat("failed")!=0||stat("voices")>1)
+                throw new AssertionError("Expected one successfully decoded moving carrier");
         }
         Bridge.leave();
         player.field_1598=player.field_1601=64.5;player.field_1599=player.field_1602=.5;

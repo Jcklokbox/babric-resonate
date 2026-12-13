@@ -80,6 +80,7 @@ public final class Acoustics {
                     dl += .15 * sample.low; dm += .15 * sample.mid; dh += .15 * sample.high;
                 }
             }
+            double apertureMid=dm;
             double crossing = Math.abs(waterL - waterS);
             if (depth > .03 && waterL + waterS < .08) crossing = Math.max(crossing, .6 * clamp(depth / .22));
             double immersion = .5 * (waterL + waterS);
@@ -90,36 +91,34 @@ public final class Acoustics {
             paths.add(path(0, source, distance, dl, dm, dh));
             if (quality == 0) return new Result(paths, 0, 0, 0, 0);
 
-            int beforeBend = paths.size();
-            if (!uncertain && blocker != null && thickness > .065 && distance <= 54) diffract(blocker, dm, crossing, immersion);
-            boolean around = paths.size() > beforeBend;
-            Set<Long> planes = new HashSet<>();
-            List<Path> reflections = new ArrayList<>();
-            double limit = quality == 1 ? 12 : quality == 2 ? 18 : 24;
-            Room l = room(listener, limit, planes, reflections, crossing, immersion);
-            Room s = l;
-            if (distance > 2.5 && quality >= 2) s = room(source, limit, planes, reflections, crossing, immersion);
-            if (quality >= 2 && !uncertain && distance > 2 && distance < 29)
-                room(listener.lerp(source, .5), limit * .70, planes, reflections, crossing, immersion);
-            reflections.sort(STRENGTH);
-            paths.addAll(reflections.subList(0, Math.min(quality == 1 ? 1 : quality == 2 ? 3 : 6, reflections.size())));
+            if (!uncertain && blocker != null && thickness > .065 && distance <= 54) diffract(blocker, apertureMid, crossing, immersion);
+            Mirrors mirrors=new Mirrors(grid,config,listener,source,quality,distance,radius,Math.abs(waterL-waterS),immersion);
+            double limit=quality==1?12:quality==2?18:24;
+            Room l=room(listener,limit,mirrors,true);
+            Room s=l;
+            if(distance>2.5&&quality>=2)s=room(source,limit,mirrors,true);
+            if(quality>=2&&!uncertain&&distance>2&&distance<29)
+                room(listener.lerp(source,.5),limit*.70,mirrors,false);
+            if(!uncertain)mirrors.append(paths);
 
-            // Estimate mean free flight from hits, and add escape to the loss per flight.
-            // Sound from a neighbour room only excites this field through an available path.
-            double enclosure = clamp((l.closure() - .28) / .64);
-            double coupling = clamp(.68 * dl + .32 * dm);
-            if (around) {
-                double open = strength(paths.get(beforeBend)) / Math.max(.001, gain(distance));
-                coupling = Math.max(coupling, clamp(open * 1.65));
+            // A doorway can dominate a muffled direct ray. Excite the common
+            // diffuse field through ONE entry path, already carrying distance,
+            // transmission and spectrum. Do not square the wall loss or re-mix
+            // a collection of moving early taps into the feedback network.
+            Path direct=paths.get(0),entry=direct;
+            for(int i=1;i<paths.size();i++){
+                Path p=paths.get(i);
+                if(strength(p)>strength(entry)*(entry==direct?1.18:1))entry=p;
             }
-            if (uncertain) coupling *= .32;
-            double roomWet = enclosure * (.14 + .42 * l.scatter()) * Math.sqrt(coupling);
-            double feed = coupling * s.closure() * .30;
-            double low = decay(l, l.lo(), AIR_LOW), mid = decay(l, l.mi(), AIR_MID), high = decay(l, l.hi(), AIR_HIGH);
-            return new Result(paths, (float) mixTail(low, decay(s, s.lo(), AIR_LOW), feed),
-                    (float) mixTail(mid, decay(s, s.mi(), AIR_MID), feed),
-                    (float) mixTail(high, decay(s, s.hi(), AIR_HIGH), feed),
-                    (float) (roomWet * (1 - .5 * crossing)));
+            double enclosure=clamp((l.closure()-.28)/.64);
+            double coupling=clamp(strength(entry)/Math.max(.001,gain(distance)));
+            double roomWet=enclosure*(.15+.40*l.scatter())*(uncertain?.28:1);
+            double feed=coupling*s.closure()*.30;
+            double low=decay(l,l.lo(),AIR_LOW),mid=decay(l,l.mi(),AIR_MID),high=decay(l,l.hi(),AIR_HIGH);
+            return new Result(paths,(float)mixTail(low,decay(s,s.lo(),AIR_LOW),feed),
+                    (float)mixTail(mid,decay(s,s.mi(),AIR_MID),feed),
+                    (float)mixTail(high,decay(s,s.hi(),AIR_HIGH),feed),
+                    (float)(roomWet*(1-.5*crossing)),entry.key());
         }
 
         private double immersion(Vec p) {
@@ -135,9 +134,7 @@ public final class Acoustics {
         }
 
         private Path path(long key, Vec via, double len, double low, double mid, double high) {
-            double g = gain(len);
-            return new Path(key, via, len, (float)(g * low * Math.exp(-AIR_LOW * len)),
-                    (float)(g * mid * Math.exp(-AIR_MID * len)), (float)(g * high * Math.exp(-AIR_HIGH * len)));
+            return makePath(key,via,len,radius,low,mid,high,via,null);
         }
 
         private double gain(double len) { return Math.min(1, radius / Math.max(.001, len)); }
@@ -149,7 +146,6 @@ public final class Acoustics {
         private void diffract(Hit first, double directMid, double crossing, double wet) {
             int extent = quality == 1 ? 4 : quality == 2 ? 6 : 8;
             int up = quality == 3 ? 3 : 2;
-            Vec contact = listener.lerp(source, first.fraction());
             // If the ray enters several layers of a wall, its far side is a second place
             // to look for diffraction edges. World outside both bounded local volumes is not searched.
             Ray.walk(grid, config, source, listener, Ray.VISIBILITY, sample, intervals);
@@ -158,15 +154,15 @@ public final class Acoustics {
             int capacity = quality == 1 ? 44 : quality == 2 ? 82 : 130;
             PriorityQueue<Edge> candidates = new PriorityQueue<>(capacity, order.reversed());
             Set<Long> keys = new HashSet<>();
-            findEdges(first, contact, extent, up, candidates, keys, capacity);
+            findEdges(first, extent, up, candidates, keys, capacity);
             if (last != null && Math.abs(last.x() - first.x()) + Math.abs(last.y() - first.y()) + Math.abs(last.z() - first.z()) > 1)
-                findEdges(last, source.lerp(listener, last.fraction()), extent, up, candidates, keys, capacity);
+                findEdges(last, extent, up, candidates, keys, capacity);
 
             ArrayList<Edge> shortlist = new ArrayList<>(candidates);
             shortlist.sort(order);
             ArrayList<Edge> heard = new ArrayList<>(), lit = new ArrayList<>();
             List<Path> bends = new ArrayList<>();
-            double shadow = Math.max(.22, 1 - directMid);
+            double shadow = clamp(1-directMid);
             for (Edge e : shortlist) {
                 boolean h = clear(listener, e.point()), i = clear(source, e.point());
                 if (h && i) bend(bends, e, null, shadow, crossing, wet);
@@ -207,7 +203,7 @@ public final class Acoustics {
                     (float) (p.low() * budget), (float) (p.mid() * budget), (float) (p.high() * budget)));
         }
 
-        private void findEdges(Hit hit, Vec contact, int extent, int up, PriorityQueue<Edge> heap, Set<Long> keys, int cap) {
+        private void findEdges(Hit hit, int extent, int up, PriorityQueue<Edge> heap, Set<Long> keys, int cap) {
             for (int y = hit.y() - up; y <= hit.y() + up; y++)
                 for (int z = hit.z() - extent; z <= hit.z() + extent; z++)
                     for (int x = hit.x() - extent; x <= hit.x() + extent; x++) {
@@ -231,13 +227,20 @@ public final class Acoustics {
                             for (int along = 0; along < 3; along++) {
                                 int a = (along + 1) % 3, c = (along + 2) % 3;
                                 double origin = cell.axis(along);
-                                double cross = Math.max(origin + b.min(along) + .038, Math.min(origin + b.max(along) - .038, contact.axis(along)));
                                 for (int an = -1; an <= 1; an += 2) for (int cn = -1; cn <= 1; cn += 2) {
                                     if ((closed & ((1 << (a * 2 + (an + 1) / 2)) | (1 << (c * 2 + (cn + 1) / 2)))) != 0) continue;
                                     double ai = cell.axis(a) + (an < 0 ? b.min(a) : b.max(a));
                                     double ci = cell.axis(c) + (cn < 0 ? b.min(c) : b.max(c));
-                                    Vec edge = cell.axis(along, cross).axis(a, ai).axis(c, ci);
-                                    Vec node = edge.axis(a, ai + an * MARGIN).axis(c, ci + cn * MARGIN);
+                                    // Stationary length on a straight edge: unfold the two
+                                    // perpendicular distances, then clip to the segment.
+                                    double na=ai+an*MARGIN,nc=ci+cn*MARGIN;
+                                    double dl=Math.sqrt(sq(listener.axis(a)-na)+sq(listener.axis(c)-nc));
+                                    double ds=Math.sqrt(sq(source.axis(a)-na)+sq(source.axis(c)-nc));
+                                    double t=dl/Math.max(1e-9,dl+ds);
+                                    double cross=listener.axis(along)+t*(source.axis(along)-listener.axis(along));
+                                    double pad=Math.min(.01,.25*(b.max(along)-b.min(along)));
+                                    cross=Math.max(origin+b.min(along)+pad,Math.min(origin+b.max(along)-pad,cross));
+                                    Vec node=cell.axis(along,cross).axis(a,na).axis(c,nc);
                                     double lower = node.sub(listener).norm() + node.sub(source).norm();
                                     if (lower > distance + extent * 2.1 || (heap.size() == cap && lower > heap.peek().estimate())) continue;
                                     if (Ray.solid(grid, config, node)
@@ -282,57 +285,60 @@ public final class Acoustics {
             out.add(path(key, a.point(), len, low, mid, high));
         }
 
-        private Room room(Vec origin, double limit, Set<Long> planes, List<Path> mirrors, double crossing, double immersion) {
-            int count = 0;
-            double len = 0, lo = 0, mi = 0, hi = 0, sc = 0;
-            Vec[] rays = RAYS[quality];
-            for (Vec direction : rays) {
-                Ray.walk(grid, config, origin, origin.add(direction.scale(limit)), Ray.SURFACE, sample, intervals);
-                Hit hit = sample.hit;
-                if (hit == null || hit.axis() < 0 || hit.fraction() * limit < .07) continue;
-                Material m = Voxel.material(hit.state(), config.materials());
-                // Water/foliage do not close a room, but can contribute weak early reflections.
-                if (!Voxel.liquid(hit.state() >> 4) && !Voxel.porous(hit.state() >> 4)) {
-                    count++;
-                    len += hit.fraction() * limit;
-                    lo += m.rL(); mi += m.rM(); hi += m.rH(); sc += m.scatter();
+        private Room room(Vec origin,double limit,Mirrors mirrors,boolean measure){
+            int count=0,returns=0;
+            double len=0,flight=0,lo=0,mi=0,hi=0,sc=0;
+            Vec[] rays=RAYS[quality];
+            for(Vec direction:rays){
+                Ray.walk(grid,config,origin,origin.add(direction.scale(limit)),Ray.SURFACE,sample,intervals);
+                Hit hit=sample.hit;
+                if(hit==null||hit.axis()<0||hit.fraction()*limit<.07)continue;
+                mirrors.consider(hit);
+                if(!measure||!boundary(hit))continue;
+                Material m=Voxel.material(hit.state(),config.materials());
+                double first=hit.fraction()*limit;
+                count++;len+=first;sc+=m.scatter();
+                double l=m.rL(),a=m.rM(),h=m.rH();
+                // Follow the reflected ray to the next face. A field below a
+                // single plane escapes; a corridor can have repeated returns.
+                // Durations between hits are better flight estimates than the
+                // player's current distance to the nearest wall.
+                if(quality>=2){
+                    int k=hit.axis();
+                    Vec d=direction.axis(k,-direction.axis(k));
+                    Vec start=origin.add(direction.scale(first)).axis(k,hit.plane()+hit.normal()*.002);
+                    Ray.walk(grid,config,start,start.add(d.scale(limit)),Ray.SURFACE,sample,intervals);
+                    Hit next=sample.hit;
+                    if(next!=null&&next.axis()>=0&&next.fraction()*limit>.07&&boundary(next)){
+                        returns++;flight+=next.fraction()*limit;
+                        Material other=Voxel.material(next.state(),config.materials());
+                        l=Math.sqrt(l*other.rL());a=Math.sqrt(a*other.rM());h=Math.sqrt(h*other.rH());
+                    }
                 }
-                long key = hash(hit.axis(), hit.normal(), Math.round(hit.plane() * 4096)) & 0x3fffffffffffffffL;
-                if (!planes.add(key)) continue;
-                Path echo = reflect(hit, key == 0 ? 1 : key, crossing, immersion);
-                if (echo != null && strength(echo) > .0008) mirrors.add(echo);
+                lo+=l;mi+=a;hi+=h;
             }
-            if (count == 0) return new Room(0, rays.length, 0, 0, 0, 0, 0);
-            return new Room(count, rays.length, len / count, lo / count, mi / count, hi / count, sc / count);
+            if(count==0)return new Room(0,rays.length,0,0,0,0,0);
+            double mean=quality==1?1.35*len/count:(.4*1.35*len+.6*flight)/(.4*count+.6*returns);
+            // Escape is an energy loss per flight; do not label a lone
+            // outdoor floor as a room because it covers half the solid angle.
+            int closed=quality==1?count:count+returns;
+            return new Room(closed,quality==1?rays.length:rays.length*2,mean,lo/count,mi/count,hi/count,sc/count);
         }
-        private Path reflect(Hit wall, long key, double crossing, double immersion) {
-            int axis = wall.axis(), norm = wall.normal();
-            double plane = wall.plane();
-            double a = (listener.axis(axis) - plane) * norm, b = (source.axis(axis) - plane) * norm;
-            if (a < .07 || b < .07) return null;
-            Vec image = source.axis(axis, 2 * plane - source.axis(axis));
-            Vec bounce = listener.lerp(image, a / (a + b));
-            double len = bounce.sub(listener).norm() + bounce.sub(source).norm();
-            if (len - distance < .09 || len - distance > (quality == 1 ? 16 : quality == 2 ? 28 : 43)) return null;
-            // Testing just beyond the image point makes coplanar sampling robust across blocks,
-            // while also distinguishing an actual exposed face from a hole in the same plane.
-            Vec beyond = bounce.axis(axis, plane - norm * .037);
-            Ray.walk(grid, config, listener, beyond, Ray.SURFACE, sample, intervals);
-            Hit actual = sample.hit;
-            if (actual == null || actual.axis() != axis || actual.normal() != norm || Math.abs(actual.plane() - plane) > .012) return null;
-            if (!clear(source, bounce.axis(axis, plane + norm * .025))) return null;
-            Material m = Voxel.material(actual.state(), config.materials());
-            double incidence = Math.abs(bounce.sub(listener).unit().axis(axis));
-            double spread = Math.sqrt((1 - m.scatter()) * (.23 + .66 * incidence));
-            return path(key, bounce, len, spread * Math.sqrt(m.rL()) * (1 - .2 * crossing),
-                    spread * Math.sqrt(m.rM()) * (1 - .58 * crossing),
-                    spread * Math.sqrt(m.rH()) * (1 - .80 * crossing) * (1 - .63 * immersion));
+        private boolean boundary(Hit h){
+            int id=h.state()>>4;return !Voxel.liquid(id)&&!Voxel.porous(id);
         }
     }
 
+    static Path makePath(long key,Vec via,double len,double radius,double low,double mid,double high,Vec image,Vec second){
+        double g=Math.min(1,radius/Math.max(.001,len));
+        return new Path(key,via,len,(float)(g*low*Math.exp(-AIR_LOW*len)),
+                (float)(g*mid*Math.exp(-AIR_MID*len)),(float)(g*high*Math.exp(-AIR_HIGH*len)),image,second);
+    }
+    private static double sq(double x){return x*x;}
+
     private static double decay(Room r, double reflect, double air) {
         if (r.count() == 0) return .09;
-        double flight = Math.max(.65, r.mean() * 1.35);
+        double flight = Math.max(.65, r.mean());
         double survival = Math.max(.015, r.closure() * reflect * Math.exp(-2 * air * flight));
         return Math.max(.08, Math.min(4.5, Math.log(1e6) * flight / (SPEED * -Math.log(Math.min(.997, survival)))));
     }
@@ -340,7 +346,7 @@ public final class Acoustics {
     private static double mixTail(double a, double b, double k) { return a + Math.max(0, b - a) * k; }
 
     private static boolean finite(Vec v) { return Double.isFinite(v.x()) && Double.isFinite(v.y()) && Double.isFinite(v.z()); }
-    private static double strength(Path p) { return .32 * p.low() + .48 * p.mid() + .20 * p.high(); }
+    static double strength(Path p) { return .32 * p.low() + .48 * p.mid() + .20 * p.high(); }
     private static double clamp(double d) { return Math.max(0, Math.min(1, d)); }
 
     private static Vec[] directions(int n) {
@@ -355,7 +361,7 @@ public final class Acoustics {
         return v;
     }
 
-    private static long hash(long a, long b, long c) {
+    static long hash(long a, long b, long c) {
         long h = (a ^ (a >>> 33)) * 0x9e3779b97f4a7c15L;
         h = Long.rotateLeft(h, 23) ^ (b * 0x94d049bb133111ebL);
         h = Long.rotateLeft(h, 29) ^ (c * 0xbf58476d1ce4e5b9L);

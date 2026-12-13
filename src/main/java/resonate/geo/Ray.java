@@ -62,15 +62,19 @@ final class Ray {
                         if (ay >= top) b = t;
                     } else if (sy > 0) b = Math.min(b, (top - ay) * iy);
                     else a = Math.max(a, (top - ay) * iy);
-                    if (b > a && mode == TRANSMIT) {
-                        double len = (b - a) * distance;
-                        out.liquidDepth += len;
-                        if (Voxel.water(id)) out.water += len;
+                    // Only the *free surface* is a mirror, not every cell
+                    // boundary below it. A reflecting ray does not enter the
+                    // liquid; through-rays integrate depth on each segment.
+                    if(mode==SURFACE&&sy<0&&b>a&&ay>top+EPS&&Math.abs(ay+a*dy-top)<1e-6){
+                        int above=g.block(x,y+1,z);
+                        if(above>=0&&!Voxel.liquid(above>>4)){
+                            out.hit=new Hit(x,y,z,state,1,1,top,a);return;
+                        }
                     }
-                    // Water surface can return a reflection, but does not stop a visibility ray.
-                    if (mode == SURFACE && sy < 0 && b > a) {
-                        out.hit = new Hit(x, y, z, state, 1, 1, top, a);
-                        return;
+                    if(b>a){
+                        double len=(b-a)*distance;
+                        out.liquidDepth+=len;
+                        if(Voxel.water(id))out.water+=len;
                     }
                 } else if (id > 0) {
                     Box[] boxes = Voxel.shape(g, x, y, z, state, cfg.shapes());

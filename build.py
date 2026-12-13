@@ -200,6 +200,44 @@ def verify_portal_mix(wav, stdout):
             raise RuntimeError("Portal driver output is silent")
         log(f"OPENAL_PORTAL mode={mode} output RMS L/R={levels[0]:.1f}/{levels[1]:.1f} (PCM16)")
     log("PORTAL_PASS")
+    verify_carrier(data,stdout)
+
+
+def verify_carrier(data,stdout):
+    """Report sideband energy after OpenAL, including scheduling artifacts.
+    Absolute pass/fail for the pitch regression is deterministic in WorldMotionTest.
+    A delayed guest VM may also produce dropouts here, so record those separately.
+    """
+    import array
+    import math
+    windows=re.findall(r"CARRIER mode=(\d+) bytes=(\d+)\.\.(\d+) active=(\d+) solves=(\d+) underruns=(\d+)",stdout)
+    if [m for m,*_ in windows]!=["1","2"]:
+        raise RuntimeError("Carrier test did not cover both modes")
+    n=2*48000
+    hann=[.5-.5*math.cos(2*math.pi*i/n) for i in range(n)]
+    for mode,a,b,voices,solves,drops in windows:
+        # The OpenAL Soft wave backend reports byte counts in file-system
+        # blocks. The stereo power sum is insensitive to L/R interleaving.
+        start=int(a)+4*21600
+        audio=array.array("h",data[start:min(start+4*n,int(b))])
+        if len(audio)!=2*n or voices!="1" or int(solves)<2:
+            raise RuntimeError("Not enough single-voice driver samples")
+        energy=band=0.
+        for ear in range(2):
+            x=[a*h for a,h in zip(audio[ear::2],hann)]
+            energy+=sum(v*v for v in x)
+            # Goertzel recurrence at 0.5 Hz spacing, both endpoints included.
+            for k in range(2*(1800-13),2*(1800+13)+1):
+                c=2*math.cos(2*math.pi*k/n)
+                z1=z2=0.
+                for v in x:
+                    z1,z2=v+c*z1-z2,z1
+                band+=z1*z1+z2*z2-c*z1*z2
+        if energy<1e6 or band/energy/n<.01:
+            raise RuntimeError("Missing or inaudible 1800 Hz carrier")
+        ratio=max(1e-12,1-2*band/(n*energy))
+        log(f"OPENAL_CARRIER mode={mode} one event, {solves} solves, {drops} underruns: {10*math.log10(ratio):.2f} dB outside 1800 +/- 13 Hz")
+    log("CARRIER_PASS")
 
 
 def remap(java, javac, client, core, work):
@@ -271,7 +309,9 @@ def integration(java, run, client, core, assets, station, product, probe, native
 def test(java, javac, work, cp, main, product, client, core, opts):
     test_classes = work / "test-classes"
     compile_java(javac, test_classes, (TEST / "java").rglob("*.java"), [main, *cp])
-    for name in ("resonate.geo.GeometryTest", "resonate.scene.SnapshotTest", "resonate.audio.AudioTest", "resonate.audio.MotionTest"):
+    for name in ("resonate.geo.GeometryTest", "resonate.geo.BetaShapeTest", "resonate.geo.FieldTest",
+                 "resonate.scene.SnapshotTest", "resonate.audio.AudioTest", "resonate.audio.MotionTest",
+                 "resonate.audio.WorldMotionTest", "resonate.audio.FieldAudioTest"):
         relative = name.replace(".", "/") + ".class"
         if name.endswith(".AudioTest") and not (test_classes / relative).is_file():
             log("No AudioTest in this source tree; skipping it.")
