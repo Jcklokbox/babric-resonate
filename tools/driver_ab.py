@@ -8,7 +8,7 @@ root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
 import build as b
 
-def probe(product):
+def probe(product,calibrated=True):
     core=b.fetch_group("core",True)
     assets=b.fetch_group("linux_test",True)
     client=b.fetch("client.jar",b.PINS["client"],True)
@@ -23,14 +23,16 @@ def probe(product):
         b.jar(test,b.under(classes),b.under(b.TEST / "resources"))
         natives=temp/'natives'
         b.stage_natives(natives,[assets["lwjgl-native.jar"],assets["jinput-platform-2.0.5-natives-linux.jar"]])
-        b.integration(java,temp/'run',client,core,assets,{},product,test,natives)
+        b.integration(java,temp/'run',client,core,assets,{},product,test,natives,calibrated=calibrated)
 if __name__=="__main__":
-    if len(sys.argv)!=2:sys.exit("python3 tools/driver_ab.py /path/to/resonate-0.1.3.jar")
-    old=Path(sys.argv[1]).resolve();new=b.DIST/'resonate-0.2.0.jar'
-    if not old.is_file() or b.digest(old)!='f245bc30769ac9d35570c8b8b769a128813f90b11b843a278eb121cd4bd071c5':
-        sys.exit("Not the reference 0.1.3 jar")
+    if len(sys.argv)!=2:sys.exit("python3 tools/driver_ab.py /path/to/resonate-0.2.0.jar")
+    old=Path(sys.argv[1]).resolve();new=b.DIST/'resonate-0.2.1.jar'
+    if not old.is_file() or b.digest(old) not in {
+        'f245bc30769ac9d35570c8b8b769a128813f90b11b843a278eb121cd4bd071c5',
+        'c57b1c9c8a430c16015070296f7db1b1f61be434926ce4b81a558ac762b85fe7'}:
+        sys.exit("Expected the reference 0.1.3 or 0.2.0 jar")
     if not new.is_file():sys.exit("Run python3 build.py --test first")
     os.chdir(root)
     for jar in [old,new]:
         print(jar.name,b.digest(jar),flush=True)
-        probe(jar)
+        probe(jar,calibrated=jar==new)

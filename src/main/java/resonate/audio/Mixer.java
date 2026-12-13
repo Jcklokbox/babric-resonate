@@ -17,6 +17,7 @@ public final class Mixer {
     public volatile long epoch;
     public volatile float reflections=1,master=1,early=1,edges=1,late=1;
     public volatile boolean travel=true,doppler=false,paused=false;
+    public volatile boolean betaRange=true,profileEQ=true,reflectionGuard=true;
     public volatile int voices;
     public volatile long blocks,steals,saturated,overruns,corrections,skippedFrames;
     // Only the real output sets this clock. Standalone/offline rendering is sample-exact.
@@ -24,6 +25,8 @@ public final class Mixer {
     public volatile float peak;
     private long renderedEpoch;
     private float envelope=1,gain=1;
+    private boolean started;
+    private final float[] ceiling=new float[BLOCK];
     public Mixer(Hrtf h){hrtf=h;}
     public boolean hasWork(){return voices>0||!pending.isEmpty();}
     public void enqueue(Voice v){
@@ -36,7 +39,7 @@ public final class Mixer {
     /** Audio owner only. Flush idle and paused worlds too, without manufacturing silent buffers. */
     void resetEpoch(long targetEpoch){
         if(renderedEpoch==targetEpoch)return;
-        renderedEpoch=targetEpoch;decay.clear();voices=0;envelope=1;
+        renderedEpoch=targetEpoch;decay.clear();voices=0;envelope=1;started=false;
         for(int i=0;i<MAX;i++)if(playing[i]!=null){playing[i].finish();playing[i]=null;}
     }
     public void render(short[] pcm){
@@ -75,17 +78,28 @@ public final class Mixer {
         voices=active;
         if(w>0){t0/=w;t1/=w;t2/=w;}
         decay.process(send,left,right,t0,t1,t2);
-        // One gain for both ears preserves interaural level differences.
+        // A quiet game slider should not trigger the limiter on the unscaled
+        // signal. Look ahead inside this block only; don't delay a game event.
+        float nextGain=Math.max(0,Math.min(1,master));
+        if(!started){gain=nextGain;started=true;}
+        float dg=(nextGain-gain)/BLOCK;
         float m=0;
-        for(int t=0;t<BLOCK;t++)m=Math.max(m,Math.max(Math.abs(left[t]),Math.abs(right[t])));
-        peak=Math.max(peak,m);
-        float safe=m>.97f?.97f/m:1;
-        if(safe<1)saturated++;
-        envelope=Math.min(safe,envelope+.02f*(1-envelope));
-        float nextGain=master,dg=(nextGain-gain)/BLOCK;
         for(int t=0;t<BLOCK;t++){
             gain+=dg;
-            float k=32767*envelope*gain;
+            left[t]*=gain;right[t]*=gain;
+            float a=Math.max(Math.abs(left[t]),Math.abs(right[t]));
+            ceiling[t]=a>.97f?.97f/a:1;
+            m=Math.max(m,a);
+        }
+        peak=Math.max(peak,m);
+        if(m>.97f){
+            saturated++;
+            for(int t=BLOCK-2;t>=0;t--)ceiling[t]=Math.min(ceiling[t],ceiling[t+1]+1f/144);
+        }
+        for(int t=0;t<BLOCK;t++){
+            // Same gain for both ears; ~100 ms release and up to 3 ms attack.
+            envelope=Math.min(ceiling[t],envelope+.00021f*(1-envelope));
+            float k=32767*envelope;
             pcm[2*t]=(short)Math.round(left[t]*k);pcm[2*t+1]=(short)Math.round(right[t]*k);
         }
         gain=nextGain;blocks++;

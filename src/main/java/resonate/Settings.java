@@ -12,7 +12,7 @@ final class Settings {
     final Path root=FabricLoader.getInstance().getConfigDir();
     final Hrtf hrtf;
     final float wet,gain,early,edges,late;
-    final boolean travel,doppler;
+    final boolean travel,doppler,betaRange,profileEQ,reflectionGuard;
     final int buffers;
     volatile int mode,quality;
     Settings()throws IOException {
@@ -30,6 +30,9 @@ final class Settings {
         mode=(int)number("mode",2,0,2);quality=(int)number("quality",2,1,3);
         wet=number("reflections",1,0,2);gain=number("gain",1,0,1);
         early=number("earlyGain",1,0,2);edges=number("edgeGain",1,0,2);late=number("lateGain",1,0,2);
+        betaRange=!"inverse".equalsIgnoreCase(p.getProperty("distanceModel","beta").trim());
+        profileEQ=Boolean.parseBoolean(p.getProperty("profileEQ","true"));
+        reflectionGuard=Boolean.parseBoolean(p.getProperty("reflectionGuard","true"));
         travel=Boolean.parseBoolean(p.getProperty("travel","true"));
         doppler=Boolean.parseBoolean(p.getProperty("doppler","false"));
         buffers=(int)number("buffers",0,0,12);

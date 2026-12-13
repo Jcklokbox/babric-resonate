@@ -1,5 +1,5 @@
 {
- "schemaVersion": 1, "id": "resonate", "version": "0.2.0",
+ "schemaVersion": 1, "id": "resonate", "version": "0.2.1",
  "name": "Resonate • Babric Acoustics",
  "description": "Measured binaural headphones and geometry-driven room acoustics for Beta 1.7.3.",
  "environment": "client", "license":"MIT",

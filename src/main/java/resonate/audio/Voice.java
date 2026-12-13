@@ -28,6 +28,7 @@ public final class Voice {
     private static final int SIZE=32768, MASK=SIZE-1, TAPS=Hrtf.MAX, N=Mixer.BLOCK;
     private final float[] history=new float[SIZE],side;
     private final Arrival[] arrivals=new Arrival[14];
+    private final ReflectionGuard guard=new ReflectionGuard();
     private double read;
     private long firstBlockNs,omitted;
     private int write,ended=-1,lastTail=0;
@@ -104,6 +105,18 @@ public final class Voice {
         // dropping a valid new route until the next movement of the player.
         seen=retry?null:result;
     }
+    /**
+     * Beta 1.7.3 SoundManager uses Paulscode ATTENUATION_LINEAR: 16 blocks
+     * per unit of radius. The path solver already has min(1,radius/length).
+     * Convert at the emitter ONCE, relative to the direct free-field ray.
+     * This preserves each longer route's geometric spreading, and doesn't
+     * undo air, water, partial obstructions, or a wall's transmission loss.
+     */
+    static float range(double distance,double radius){
+        double x=distance/radius;
+        return (float)(Math.max(0,1-x/16)*Math.max(1,x));
+    }
+
     void mix(Mixer bus,Pose head,Result room,float wet,boolean travel,boolean doppler){
         update(room);
         int base=write;
@@ -170,6 +183,12 @@ public final class Voice {
         double shortest=room.paths().get(0).length();
         if(first)onset=travel?(int)Math.round(FRAMES_PER_METRE*shortest):0;
         roomBudget(room,base);
+        float emitter=bus.betaRange?range(shortest,radius):1;
+        boolean stage=false;
+        if(bus.reflectionGuard)for(Arrival a:arrivals){
+            if(a.path!=null&&a.path.order()>0){stage=true;break;}
+        }
+        if(stage)guard.begin();else guard.clear();
         for(Arrival a:arrivals)if(a.path!=null){
             Path p=a.path;
             // Geometry sets the desired delay. The arrival decides whether the
@@ -187,8 +206,16 @@ public final class Voice {
             else if(reflected&&slotQuality<=2)cap=slotQuality==1?28:40;
             float amount=direct?1:wet*(reflected?bus.early:bus.edges);
             float send=room.feedKey()==p.key()?room.wet()*wet*bus.late:0;
-            a.apply(this,bus,head,base,delay,first,amount,send,cap,reflected);
+            // Only stage the direct path and mirrors of THIS emitter.
+            // Diffraction, the stereo side signal and the diffuse send bypass it.
+            float[] left=!stage?bus.left:direct?guard.dryL:reflected?guard.wetL:bus.left;
+            float[] right=!stage?bus.right:direct?guard.dryR:reflected?guard.wetR:bus.right;
+            a.apply(this,bus,head,base,delay,first,amount*emitter,send*emitter,cap,reflected,left,right);
             if(!a.live&&a.remaining<=0)a.path=null;
+        }
+        if(stage){
+            double transmission=room.paths().get(0).mid()*Math.max(1,shortest/radius);
+            guard.sum(bus.left,bus.right,transmission);
         }
         first=false;
         if(ended>=0&&write-ended>lastTail)finish();
@@ -200,6 +227,7 @@ public final class Voice {
         Hrtf.Filter filter=new Hrtf.Filter(),prev=new Hrtf.Filter();
         final float[] input=new float[N+TAPS];
         float low,wide,g0,g1,g2,s0,s1,s2;
+        final ProfileEq eq=new ProfileEq();
         double az=100,el=100;
         double offset;
         int previousCap=65,remaining;
@@ -218,9 +246,9 @@ public final class Voice {
         }
         void reset(){
             initialized=false;offset=0;az=el=100;low=wide=g0=g1=g2=s0=s1=s2=0;
-            Arrays.fill(input,0);
+            Arrays.fill(input,0);eq.clear();
         }
-        void apply(Voice voice,Mixer bus,Pose pose,int base,double delay,boolean first,float amount,float late,int cap,boolean reflected){
+        void apply(Voice voice,Mixer bus,Pose pose,int base,double delay,boolean first,float amount,float late,int cap,boolean reflected,float[] destL,float[] destR){
             Vec via=path.image();
             double a=pose.angle(via,false),e=pose.angle(via,true);
             boolean changed=Math.abs(a-az)+Math.abs(e-el)>.003;
@@ -282,6 +310,7 @@ public final class Voice {
                     bus.left[i]+=spread;bus.right[i]-=spread;
                 }
             }
+            if(bus.profileEQ&&bus.hrtf.builtin)eq.process(input,TAPS,N,cap);
             // Transposed loop: contiguous PCM vectors, one immutable coefficient per tap.
             // Avoid re-running the entire previous filter when the head is still.
             convolve(input,filter,accL,accR,cap);
@@ -293,7 +322,7 @@ public final class Voice {
                     float u=(i+1f)/N;
                     l=oldL[i]+u*(l-oldL[i]); r=oldR[i]+u*(r-oldR[i]);
                 }
-                bus.left[i]+=l;bus.right[i]+=r;
+                destL[i]+=l;destR[i]+=r;
             }
             System.arraycopy(input,N,input,0,TAPS);
         }

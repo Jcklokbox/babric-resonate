@@ -59,7 +59,7 @@ def demo():
 def main():
     if len(sys.argv)!=2:sys.exit('python3 tools/compare.py /path/to/resonate-0.1.3.jar')
     previous=Path(sys.argv[1]).resolve();check(previous,LEGACY)
-    current=OUT/'resonate-0.2.0.jar'
+    current=OUT/'resonate-0.2.1.jar'
     if not current.is_file():sys.exit('First run python3 build.py --test')
     portal=ROOT/'.repro'/'deps'/'portal.ogg'
     check(portal,PINS['linux_test']['portal.ogg']['sha256'])

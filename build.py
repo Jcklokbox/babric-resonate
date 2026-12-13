@@ -99,8 +99,8 @@ def check_jdk(java, javac):
     for program, pattern in ((javac, r"^javac 17(?:\D|$)"), (java, r'^(?:openjdk|java) version "17(?:\D|$)')):
         version = subprocess.run([program, "-version"], env=java_env(), check=True,
                                  text=True, capture_output=True, timeout=20)
-        found = (version.stdout + version.stderr).strip().splitlines()[0]
-        if not re.match(pattern, found):
+        found = (version.stdout + version.stderr).strip()
+        if not re.search(pattern, found, re.MULTILINE):
             raise RuntimeError(f"Expected Java 17 for reproducible compilation and tests, got {found!r}.")
 
 
@@ -148,7 +148,7 @@ def jar(path, *groups):
         temp.unlink(missing_ok=True)
 
 
-def knot(java, run, jars, marker, natives=None, soak=0):
+def knot(java, run, jars, marker, natives=None, soak=0, calibrated=True):
     launch = [
         java, "-XX:ActiveProcessorCount=2", "-Xmx750m", "-Djava.awt.headless=true",
         f"-Duser.home={run}", "-Dfabric.gameVersion=" + GAME, "-Dfabric.log.disableAnsi=true",
@@ -179,10 +179,10 @@ def knot(java, run, jars, marker, natives=None, soak=0):
 
 
     if marker == "KNOT_PROBE_PASS":
-        verify_portal_mix(run / "driver.wav", child.stdout)
+        verify_portal_mix(run / "driver.wav", child.stdout, calibrated)
 
 
-def verify_portal_mix(wav, stdout):
+def verify_portal_mix(wav, stdout, calibrated):
     import array
     data = wav.read_bytes()
     if data[:4] != b"RIFF" or data[8:12] != b"WAVE" or data[22:28] != bytes.fromhex("020080bb0000") or data[34:36] != b"\x10\x00":
@@ -201,6 +201,40 @@ def verify_portal_mix(wav, stdout):
         log(f"OPENAL_PORTAL mode={mode} output RMS L/R={levels[0]:.1f}/{levels[1]:.1f} (PCM16)")
     log("PORTAL_PASS")
     verify_carrier(data,stdout)
+    verify_levels(data,stdout,calibrated)
+
+
+def verify_levels(data,stdout,calibrated):
+    import array
+    import math
+    labels=("front1","front2","front4","front8","front14","right4","left4","back4","up4","down4",
+            "gain2_at8","slider25_at4","stone_down2","stone_right4")
+    values={}
+    dropped=set()
+    for mode,n,a,b,drops in re.findall(r"LEVEL mode=(\d+) id=(\d+) bytes=(\d+)\.\.(\d+) drops=(\d+)",stdout):
+        audio=array.array("h",data[int(a):int(b)])
+        power=sum(x*x for x in audio)
+        if power<1e6 or max(map(abs,audio))>=32766:
+            raise RuntimeError(f"No useful headroom or missing signal in {mode}/{n}")
+        if drops!="0":
+            dropped.add(int(n))
+            log(f"LEVEL_DRIVER_DROP mode={mode} id={n} drops={drops}")
+        values[int(mode),int(n)]=10*math.log10(power)
+    if len(values)!=3*len(labels):
+        raise RuntimeError("Incomplete level check")
+    error=[]
+    for i,label in enumerate(labels):
+        v,h,w=[values[m,i] for m in range(3)]
+        log(f"OPENAL_LEVEL {label:15} HRTF-native {h-v:+.2f} dB, World-native {w-v:+.2f} dB, World-HRTF {w-h:+.2f} dB")
+        if i not in dropped:
+            error.append(abs(h-v))
+            if calibrated and (abs(h-v)>3 or abs(w-h)>1):
+                raise RuntimeError(f"Unexpected dry level offset for {label}")
+    if not error:
+        raise RuntimeError("No complete dry level comparisons; check test host audio scheduling")
+    log(f"OPENAL_LEVEL mean absolute HRTF-native error, {len(error)} intact clips: {sum(error)/len(error):.2f} dB")
+    for mode in range(3):
+        log(f"OPENAL_SLIDER mode={mode} 25% vs 100%: {values[mode,11]-values[mode,2]:+.2f} dB")
 
 
 def verify_carrier(data,stdout):
@@ -293,7 +327,7 @@ def stage_natives(directory, archives):
             raise RuntimeError(f"Pinned archives are missing {name}.")
 
 
-def integration(java, run, client, core, assets, station, product, probe, natives, soak=0):
+def integration(java, run, client, core, assets, station, product, probe, natives, soak=0, calibrated=True):
     mods = run / "mods"
     mods.mkdir(parents=True)
     for artifact in [product, probe, *([station["sta.jar"]] if station else [])]:
@@ -303,7 +337,7 @@ def integration(java, run, client, core, assets, station, product, probe, native
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(assets[name], destination)
     knot(java, run, [*core.values(), client, *(station[n] for n in station if n.startswith("s-"))],
-         "KNOT_PROBE_PASS", natives, soak)
+         "KNOT_PROBE_PASS", natives, soak, calibrated)
 
 
 def test(java, javac, work, cp, main, product, client, core, opts):
@@ -311,7 +345,7 @@ def test(java, javac, work, cp, main, product, client, core, opts):
     compile_java(javac, test_classes, (TEST / "java").rglob("*.java"), [main, *cp])
     for name in ("resonate.geo.GeometryTest", "resonate.geo.BetaShapeTest", "resonate.geo.FieldTest",
                  "resonate.scene.SnapshotTest", "resonate.audio.AudioTest", "resonate.audio.MotionTest",
-                 "resonate.audio.WorldMotionTest", "resonate.audio.FieldAudioTest"):
+                 "resonate.audio.WorldMotionTest", "resonate.audio.FieldAudioTest", "resonate.audio.LevelTest"):
         relative = name.replace(".", "/") + ".class"
         if name.endswith(".AudioTest") and not (test_classes / relative).is_file():
             log("No AudioTest in this source tree; skipping it.")

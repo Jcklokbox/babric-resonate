@@ -76,12 +76,14 @@ public final class KnotProbe implements PreLaunchEntrypoint {
             player.field_1599=player.field_1602=0.5;
             player.field_1606=player.field_1608=0;player.field_1607=player.field_1609=0;
             for(int i=0;i<110;i++)manager.method_2013(player,1);
+            levels(manager,player,options);
+            long startEvents=stat("events"),startL=stat("L"),startR=stat("R");
             manager.method_2009("step.stone",.5f,1);
-            if(stat("events")!=0)throw new AssertionError("UI intercepted");
+            if(stat("events")!=startEvents)throw new AssertionError("UI intercepted");
             manager.method_2015("step.stone",-3.5f,64.5f,.5f,1,1);
             for(int i=0;i<70;i++){manager.method_2013(player,1);Thread.sleep(10);}
             System.out.println("RIGHT: "+Bridge.status());
-            if(stat("events")!=1||stat("realBuffers")==0||stat("R")<=stat("L"))throw new AssertionError("Right source");
+            if(stat("events")!=startEvents+1||stat("realBuffers")==0||stat("R")-startR<=stat("L")-startL)throw new AssertionError("Right source");
             long oldL=stat("L"),oldR=stat("R");
             player.field_1608=player.field_1606=180;
             manager.method_2013(player,1);
@@ -99,22 +101,22 @@ public final class KnotProbe implements PreLaunchEntrypoint {
             }
             System.out.println("WORLD: "+Bridge.status());
             if(!Bridge.frameReport().contains("p95Scene="))throw new AssertionError("frame metrics unavailable");
-            if(stat("events")!=3||stat("failed")!=0||stat("solves")<4)throw new AssertionError("Record or block update");
+            if(stat("events")!=startEvents+3||stat("failed")!=0||stat("solves")<4)throw new AssertionError("Record or block update");
             manager.method_2010(null,0,0,0,0,0);
             Bridge.leave();Thread.sleep(160);
             if(Bridge.recordPlaying()||stat("voices")>0)throw new AssertionError("Stuck on leave");
             for(int i=0;i<50;i++)manager.method_2013(player,1);
             options.field_1457=0;manager.method_2013(player,1);
             manager.method_2015("step.stone",-3.5f,64.5f,.5f,1,1);
-            if(stat("events")!=3)throw new AssertionError("mute");
+            if(stat("events")!=startEvents+3)throw new AssertionError("mute");
             options.field_1457=1;
             Bridge.cycleMode();manager.method_2013(player,1);
             manager.method_2015("step.stone",-3.5f,64.5f,.5f,1,1);
-            if(stat("mode")!=0||stat("events")!=3)throw new AssertionError("vanilla bypass");
+            if(stat("mode")!=0||stat("events")!=startEvents+3)throw new AssertionError("vanilla bypass");
             Bridge.cycleMode();manager.method_2013(player,1);
             manager.method_2015("liquid.water",-3.5f,64.5f,.5f,1,1);
             for(int k=0;k<200&&stat("voices")==0;k++)Thread.sleep(10);
-            if(stat("mode")!=1||stat("events")!=4||stat("voices")==0)throw new AssertionError("HRTF mode");
+            if(stat("mode")!=1||stat("events")!=startEvents+4||stat("voices")==0)throw new AssertionError("HRTF mode");
             Bridge.pause(true);Thread.sleep(150);long held=stat("realBuffers");Thread.sleep(120);
             if(stat("realBuffers")!=held)throw new AssertionError("pause");
             Bridge.pause(false);
@@ -133,6 +135,49 @@ public final class KnotProbe implements PreLaunchEntrypoint {
             Bridge.pause(false);
         }finally{manager.method_2014();}
         if(!Bridge.status().startsWith("inactive:"))throw new AssertionError("shutdown");
+    }
+
+    /** New, mutually isolated events in empty loaded chunks. Measure energy
+     * across the complete clip, not just the loudest sample or a particular
+     * pan channel. The native control must finish before the next trigger. */
+    private static void levels(class_617 m,class_127 p,class_322 options)throws Exception{
+        File wave=new File("driver.wav"),probe=new File("calibration.wav");
+        int rate=48000,frames=8640;
+        byte[] raw=new byte[frames*2];
+        var pcm=java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+        int[] tones={83,167,331,659,1031,1733,2659,3691,4717,6701};
+        for(int i=0;i<frames;i++){
+            double x=0,fade=Math.min(1,Math.min(i,frames-i)/480.);
+            for(int f:tones)x+=Math.sin(i*(2*Math.PI*f/rate)+.4*f);
+            pcm.put((short)Math.round(1050*fade*x));
+        }
+        try(var in=new javax.sound.sampled.AudioInputStream(new java.io.ByteArrayInputStream(raw),
+                new javax.sound.sampled.AudioFormat(rate,16,1,true,false),frames)){
+            javax.sound.sampled.AudioSystem.write(in,javax.sound.sampled.AudioFileFormat.Type.WAVE,probe);
+        }
+        m.method_2011("tone/level.wav",probe);
+        int[][] xyz={{0,0,1},{0,0,2},{0,0,4},{0,0,8},{0,0,14},{-4,0,0},{4,0,0},{0,0,-4},
+                     {0,4,0},{0,-4,0},{0,0,8},{0,0,4},{0,-2,0},{-4,0,0}};
+        for(int mode=0;mode<3;mode++){
+            Bridge.cycleMode();
+            for(int j=0;j<110;j++)m.method_2013(p,1);
+            Thread.sleep(110);
+            if(stat("mode")!=mode)throw new AssertionError("Wrong level mode");
+            for(int n=0;n<xyz.length;n++){
+                int[] d=xyz[n];
+                boolean step=n>=12;
+                float gain=n==10?2:1;
+                options.field_1457=n==11?.25f:1;
+                m.method_2013(p,1);
+                long events=stat("events"),a=wave.length(),drops=stat("underruns");
+                m.method_2015(step?"step.stone":"tone.level",.5f+d[0],64.5f+d[1],.5f+d[2],gain,1);
+                Thread.sleep(step?855:435);
+                System.out.printf("LEVEL mode=%d id=%d bytes=%d..%d drops=%d%n",mode,n,a,wave.length(),stat("underruns")-drops);
+                if(stat("events")-events!=(mode==0?0:1))throw new AssertionError("Expected a single new event");
+            }
+        }
+        System.out.println("LEVEL_END: "+Bridge.status());
+        if(stat("failed")!=0||stat("limited")!=0)throw new AssertionError("Dry level check failed");
     }
 
     /**

@@ -17,18 +17,20 @@ public final class Hrtf {
     private final float[][] data;
     private final float[] delays;
     public final String label;
+    final boolean builtin;
 
     public static Hrtf load(Path optional) throws IOException {
         if(optional!=null) {
             if(Files.size(optional)>16_777_216L) throw new IOException("HRTF too large");
-            try(InputStream in=Files.newInputStream(optional)){return new Hrtf(in,optional.getFileName().toString());}
+            try(InputStream in=Files.newInputStream(optional)){return new Hrtf(in,optional.getFileName().toString(),false);}
         }
         try(InputStream in=Hrtf.class.getResourceAsStream("/Resonate.mhr")){
             if(in==null) throw new FileNotFoundException("Missing HRTF");
-            return new Hrtf(in,"SADIE II D1");
+            return new Hrtf(in,"SADIE II D1",true);
         }
     }
-    private Hrtf(InputStream in,String name) throws IOException {
+    private Hrtf(InputStream in,String name,boolean builtin) throws IOException {
+        this.builtin=builtin;
         label=name;
         ByteBuffer b=ByteBuffer.wrap(in.readAllBytes()).order(ByteOrder.LITTLE_ENDIAN);
         byte[] sig=new byte[8]; b.get(sig);

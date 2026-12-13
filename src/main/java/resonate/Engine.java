@@ -42,6 +42,7 @@ final class Engine implements AutoCloseable {
     Engine(Settings cfg)throws Exception{
         settings=cfg;acoustics.configure(cfg.p);
         bus=new Mixer(cfg.hrtf);bus.travel=cfg.travel;bus.doppler=cfg.doppler;
+        bus.betaRange=cfg.betaRange;bus.profileEQ=cfg.profileEQ;bus.reflectionGuard=cfg.reflectionGuard;
         bus.reflections=cfg.wet;bus.early=cfg.early;bus.edges=cfg.edges;bus.late=cfg.late;detail=cfg.quality;
         output=new Output(bus,cfg.buffers);
         worker=new Thread(this::solve,"Resonate – propagation");worker.setDaemon(true);worker.start();
